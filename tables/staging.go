@@ -82,6 +82,21 @@ func StagingOcorrencias(dbpool *pgxpool.Pool) {
 	}
 }
 
+func StagingOcorrenciasAtendimentoRelacionado(dbpool *pgxpool.Pool) {
+	query := `CREATE TABLE IF NOT EXISTS staging.ocorrencias_atendimento_relacionado (
+		datahora_inicio_atendimento TIMESTAMP,
+		id_atendimento INT,
+		descricao_status_atendimento TEXT,
+		descricao_motivo_atendimento TEXT,
+		descricao_solucao_atendimento TEXT
+	);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 func StagingTicketsIot(dbpool *pgxpool.Pool) {
 	query := `CREATE TABLE IF NOT EXISTS staging.tickets_iot (
 		id_ticket VARCHAR(30),

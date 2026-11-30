@@ -56,6 +56,21 @@ func MergePeriodicSnapLcus(dbpool *pgxpool.Pool) {
 		AND l2.indicador_linha_valida = 'Corrente'
 		AND l2.e_instalado = 'Não instalado'
 	);
+
+	DELETE
+	FROM dw.periodicfact_lcu p
+	USING dw.dim_lcu l
+	WHERE l.lcu_key = p.lcu_key
+	AND l.indicador_linha_valida = 'Expirado'
+	AND EXISTS (
+		SELECT 1
+		FROM dw.periodicfact_lcu p2
+		JOIN dw.dim_lcu l2
+		ON p2.lcu_key = l2.lcu_key
+		AND l2.indicador_linha_valida = 'Corrente'
+		AND l.deveui = l2.deveui
+		AND p.data_key = p2.data_key
+	);
 	`
 	// stating.comunicacoes_iot será TRUNCATE ao final do ETL do fato_comunicacoes_iot.
 	_, err := dbpool.Exec(context.Background(), query)
