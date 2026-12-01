@@ -7,6 +7,67 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
+func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
+	query := `INSERT INTO dw.dim_status_motivo_solucao_atendimento (
+		descricao_status_atendimento, descricao_motivo_atendimento,
+		descricao_solucao_atendimento, descricao_prazo_atendimento
+	)
+	SELECT DISTINCT
+		COALESCE(descricao_status_atendimento, 'Pendente atendimento') descricao_status_atendimento,
+		COALESCE(descricao_motivo_atendimento, 'Sem motivo de atendimento') descricao_motivo_atendimento,
+		COALESCE(descricao_solucao_atendimento, 'Sem solução') descricao_solucao_atendimento,
+		CASE
+			WHEN
+				descricao_status_atendimento IS NULL
+					THEN 'Pendente atendimento'
+			WHEN
+				COALESCE(datahora_conclusao_atendimento, datahora_inicio_atendimento)
+				<= datahora_limite_atendimento
+					THEN 'No prazo'
+			ELSE 'Fora do prazo'
+		END descricao_prazo_atendimento
+	FROM staging.ocorrencias
+	ON CONFLICT (descricao_status_atendimento, descricao_motivo_atendimento,
+		descricao_solucao_atendimento, descricao_prazo_atendimento) DO NOTHING;
+
+	
+	INSERT INTO dw.dim_solicitante_ip (
+		nome_solicitante, hash_solicitante
+	)
+	SELECT DISTINCT ON (hash_reclamante) nome_reclamante nome_solicitante, hash_reclamante hash_solicitante
+	FROM staging.ocorrencias
+	ON CONFLICT (hash_solicitante) DO NOTHING;
+
+	INSERT INTO dw.dim_tipo_origem_status_ocorrencia (
+		descricao_tipo_ocorrencia, descricao_origem_ocorrencia,
+		descricao_status_ocorrencia,
+		sigla_prioridade_ocorrencia, descricao_prioridade_ocorrencia
+	)
+	SELECT DISTINCT
+		descricao_tipo_ocorrencia, descricao_origem_ocorrencia,
+		descricao_status_ocorrencia,
+		sigla_prioridade_ocorrencia, descricao_prioridade_ocorrencia
+	FROM staging.ocorrencias
+	ON CONFLICT (
+		descricao_tipo_ocorrencia, descricao_origem_ocorrencia,
+		descricao_status_ocorrencia,
+		sigla_prioridade_ocorrencia, descricao_prioridade_ocorrencia
+	) DO NOTHING;
+	
+	INSERT INTO dw.dim_equipe_manutencao (
+		descricao_equipe
+	)
+	SELECT DISTINCT descricao_equipe
+	FROM staging.ocorrencias
+	WHERE descricao_equipe IS NOT NULL
+	ON CONFLICT (descricao_equipe) DO NOTHING;
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 func MergeAccFactTicketIot(dbpool *pgxpool.Pool) {
 	query := `MERGE INTO dw.accfact_tickets_iot t
 	USING (

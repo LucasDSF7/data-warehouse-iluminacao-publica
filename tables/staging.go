@@ -82,13 +82,41 @@ func StagingOcorrencias(dbpool *pgxpool.Pool) {
 	}
 }
 
-func StagingOcorrenciasAtendimentoRelacionado(dbpool *pgxpool.Pool) {
-	query := `CREATE TABLE IF NOT EXISTS staging.ocorrencias_atendimento_relacionado (
+// Granularidade dos timestamps do sistema operacional é minutos.
+func StagingImpossibilidades(dbpool *pgxpool.Pool) {
+	query := `CREATE TABLE IF NOT EXISTS staging.impossibilidades (
+		id_ponto_servico INT,
+		datahora_reclamacao TIMESTAMP,
+		datahora_limite_atendimento TIMESTAMP,
 		datahora_inicio_atendimento TIMESTAMP,
+		datahora_autorizacao_ocorrencia TIMESTAMP,
+		datahora_ordem_servico TIMESTAMP,
+		datahora_conclusao_atendimento TIMESTAMP,
+		nome_reclamante VARCHAR(50),
+		hash_reclamante TEXT,
+		descricao_status_atendimento VARCHAR(30),
+		descricao_motivo_atendimento VARCHAR(50),
+		descricao_solucao_atendimento VARCHAR(20),
+		descricao_tipo_ocorrencia VARCHAR(50),
+		descricao_equipe VARCHAR(40),
+		id_status_ocorrencia SMALLINT,
+		descricao_status_ocorrencia VARCHAR(30),
+		descricao_origem_ocorrencia VARCHAR(30),
+		id_ordem_servico INT,
+		index_ordem_servico SMALLINT,
 		id_atendimento INT,
-		descricao_status_atendimento TEXT,
-		descricao_motivo_atendimento TEXT,
-		descricao_solucao_atendimento TEXT
+		latitude_ocorrencia FLOAT,
+		longitude_ocorrencia FLOAT,
+		id_ocorrencia INT,
+		index_ocorrencia SMALLINT,
+		protocolo_solicitacao TEXT,
+		contagem_solicitacao SMALLINT,
+		contagem_atendimento SMALLINT,
+		sigla_prioridade_ocorrencia VARCHAR(10),
+		descricao_prioridade_ocorrencia VARCHAR(30),
+		id_reprogramacao_atual INT,
+		tipo_ponto_servico VARCHAR(30),
+		atendimento_relacionado TEXT
 	);
 	`
 	_, err := dbpool.Exec(context.Background(), query)
