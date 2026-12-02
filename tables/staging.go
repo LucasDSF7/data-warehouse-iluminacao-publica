@@ -49,6 +49,7 @@ func StagingOcorrencias(dbpool *pgxpool.Pool) {
 		datahora_autorizacao_ocorrencia TIMESTAMP,
 		datahora_ordem_servico TIMESTAMP,
 		datahora_conclusao_atendimento TIMESTAMP,
+		datahora_atendimento TIMESTAMP,
 		nome_reclamante VARCHAR(50),
 		hash_reclamante TEXT,
 		descricao_status_atendimento VARCHAR(30),

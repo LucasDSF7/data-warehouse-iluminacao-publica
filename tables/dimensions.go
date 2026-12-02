@@ -89,6 +89,10 @@ func DimDataTable(dbpool *pgxpool.Pool) {
 	RolePlayDataIniciado(dbpool)
 	RolePlayDataCancelado(dbpool)
 	RolePlayDataConclusao(dbpool)
+	RolePlayDataAtendimento(dbpool)
+	RolePlayDataAutorizacao(dbpool)
+	RolePlayDataReclamacao(dbpool)
+	RolePlayDataTurnoEquipe(dbpool)
 }
 
 // Dimensão Type I com informação sobre Equipes de manutenção de iluminação pública.
@@ -231,7 +235,7 @@ func DimPontoServicoTable(dbpool *pgxpool.Pool) {
 	COMMENT ON COLUMN dw.dim_ponto_servico.idcomando IS 'Informa qual o id do comando em que o ponto de serviço está instalado. Caso o valor seja 0, desconsiderar a existência de comando para esse ponto de serviço.';
 	COMMENT ON COLUMN dw.dim_ponto_servico.data_modificacao IS 'Data em que foi inserido ou atualizado informação na linha.';
 	COMMENT ON TABLE dw.dim_ponto_servico IS 'Dimensão SCD Type 1 de pontos de serviços da concessão de iluminação pública. Essa dimensão é Type 1, pois é a forma mais natural de tratar dados para a gerência. Quando, por exemplo, uma plaqueta muda de valor, todos os registros antigos do mesmo ponto de serviço devem acompanhar a mudança.';
-	CREATE INDEX IF NOT EXISTS idx_dim_id_ponto_servico ON dw.dim_ponto_servico (id_ponto_servico);
+	CREATE UNIQUE INDEX IF NOT EXISTS uq_dim_id_ponto_servico ON dw.dim_ponto_servico (id_ponto_servico);
 
 	INSERT INTO dw.dim_ponto_servico (
 		ponto_servico_key
