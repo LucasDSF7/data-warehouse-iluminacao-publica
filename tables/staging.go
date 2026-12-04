@@ -40,9 +40,13 @@ func StagingComunicacoesIot(dbpool *pgxpool.Pool) {
 }
 
 // Granularidade dos timestamps do sistema operacional é minutos.
+// staging.ocorrencias_prazo é utilizado para identificar
+// quais atendimentos da Exati podem ser validados para a
+// contagem de prazo de atendimento.
 func StagingOcorrencias(dbpool *pgxpool.Pool) {
 	query := `CREATE TABLE IF NOT EXISTS staging.ocorrencias (
 		id_ponto_servico INT,
+		id_ponto_servico_atendido INT,
 		datahora_reclamacao TIMESTAMP,
 		datahora_limite_atendimento TIMESTAMP,
 		datahora_inicio_atendimento TIMESTAMP,
@@ -74,13 +78,21 @@ func StagingOcorrencias(dbpool *pgxpool.Pool) {
 		descricao_prioridade_ocorrencia VARCHAR(30),
 		id_reprogramacao_atual INT,
 		tipo_ponto_servico VARCHAR(30),
-		atendimento_relacionado TEXT
+		atendimento_avulso INT,
+		atendimento_android INT
+	);
+
+	CREATE TABLE IF NOT EXISTS staging.ocorrencias_prazo (
+		id_atendimento INT,
+		descricao_prazo VARCHAR(30),
+		indicador_avulso INT
 	);
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {
 		fmt.Println(err)
 	}
+	StagingViewOcorrencias(dbpool)
 }
 
 // Granularidade dos timestamps do sistema operacional é minutos.

@@ -62,13 +62,12 @@ func FatoAccumulatingOcorrenciaIlumincacaoPublica(dbpool *pgxpool.Pool) {
 		solicitante_key BIGINT,
 		status_motivo_solucao_key BIGINT,
 		tipo_origem_status_key BIGINT,
+		reabertura_ocorrencia_key BIGINT,
 		equipe_key BIGINT,
 		id_ocorrencia INT, -- Degenerate Dimension
 		id_ordem_servico INT, -- Degenerate Dimension
 		index_ordem_servico SMALLINT, -- Degenerate Dimension
 		id_atendimento INT, -- Degenerate Dimension
-		foi_reprogramada TEXT, -- Degenerate Dimension
-		com_impossibilidade TEXT, -- Degenerate Dimension
 		protocolo_solicitacao TEXT, -- Degenerate Dimension
 		contagem_solicitacao SMALLINT,
 		contagem_atendimento SMALLINT,
@@ -85,7 +84,7 @@ func FatoAccumulatingOcorrenciaIlumincacaoPublica(dbpool *pgxpool.Pool) {
 	 Os fatos são o tempo transcorrido entre milestones e contagem de solicitações e
 	 atendimento. O grão é uma linha por ocorrência de iluminação pública.';
 
-	CREATE INDEX IF NOT EXISTS idx_accfact_id_ocorrencia ON dw.accfact_ocorrencias_ip (data_reclamacao_key, id_ocorrencia);
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_accfact_id_ocorrencia ON dw.accfact_ocorrencias_ip (data_reclamacao_key, id_ocorrencia, COALESCE(id_atendimento, -1));
 	`
 
 	_, err := dbpool.Exec(context.Background(), query)

@@ -8,7 +8,24 @@ import (
 )
 
 func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
-	query := `INSERT INTO dw.dim_status_motivo_solucao_atendimento (
+	query := `
+	DELETE
+	FROM staging.ocorrencias s1
+	WHERE EXISTS (
+		SELECT 1
+		FROM staging.ocorrencias_prazo P
+		WHERE s1.id_atendimento = p.id_atendimento
+		AND p.descricao_prazo = 'Avulso'
+	)
+	AND EXISTS (
+		SELECT 1
+		FROM staging.view_ocorrencias s2
+		WHERE s1.datahora_reclamacao = s2.datahora_reclamacao
+		AND s1.id_atendimento IS DISTINCT FROM s2.id_atendimento
+		AND s1.id_ocorrencia = s2.id_ocorrencia
+	);
+
+	INSERT INTO dw.dim_status_motivo_solucao_atendimento (
 		descricao_status_atendimento, descricao_motivo_atendimento,
 		descricao_solucao_atendimento, descricao_prazo_atendimento
 	)
@@ -16,21 +33,12 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 		COALESCE(descricao_status_atendimento, 'Pendente atendimento') descricao_status_atendimento,
 		COALESCE(descricao_motivo_atendimento, 'Sem motivo de atendimento') descricao_motivo_atendimento,
 		COALESCE(descricao_solucao_atendimento, 'Sem solução') descricao_solucao_atendimento,
-		CASE
-			WHEN
-				descricao_status_atendimento IS NULL
-					THEN 'Pendente atendimento'
-			WHEN
-				COALESCE(datahora_conclusao_atendimento, datahora_inicio_atendimento)
-				<= datahora_limite_atendimento
-					THEN 'No prazo'
-			ELSE 'Fora do prazo'
-		END descricao_prazo_atendimento
-	FROM staging.ocorrencias
+		descricao_prazo_atendimento
+	FROM staging.view_ocorrencias
 	ON CONFLICT (descricao_status_atendimento, descricao_motivo_atendimento,
 		descricao_solucao_atendimento, descricao_prazo_atendimento) DO NOTHING;
 
-	
+
 	INSERT INTO dw.dim_solicitante_ip (
 		nome_solicitante, hash_solicitante
 	)
@@ -42,20 +50,20 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 		descricao_tipo_ocorrencia, descricao_origem_ocorrencia,
 		descricao_status_ocorrencia,
 		sigla_prioridade_ocorrencia, descricao_prioridade_ocorrencia,
-		id_status_ocorrencia
+		id_status_ocorrencia, foi_reprogramada
 	)
 	SELECT DISTINCT
 		descricao_tipo_ocorrencia, descricao_origem_ocorrencia,
 		descricao_status_ocorrencia,
 		sigla_prioridade_ocorrencia, descricao_prioridade_ocorrencia,
-		id_status_ocorrencia
-	FROM staging.ocorrencias
+		id_status_ocorrencia, foi_reprogramada
+	FROM staging.view_ocorrencias
 	ON CONFLICT (
 		descricao_tipo_ocorrencia, descricao_origem_ocorrencia,
 		descricao_status_ocorrencia,
-		sigla_prioridade_ocorrencia, descricao_prioridade_ocorrencia
+		sigla_prioridade_ocorrencia, foi_reprogramada
 	) DO NOTHING;
-	
+
 	INSERT INTO dw.dim_equipe_manutencao (
 		descricao_equipe
 	)
@@ -75,7 +83,7 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 			FROM
 			dw.haversine_ponto_ip(o.latitude_ocorrencia::numeric, o.longitude_ocorrencia::numeric)
 		)
-		FROM staging.ocorrencias o
+		FROM staging.view_ocorrencias o
 		WHERE o.id_ponto_servico IS NOT NULL
 		AND o.tipo_ponto_servico <> 'Ponto IP'
 		AND NOT EXISTS (
