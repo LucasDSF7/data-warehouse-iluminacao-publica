@@ -9,22 +9,6 @@ import (
 
 func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 	query := `
-	DELETE
-	FROM staging.ocorrencias s1
-	WHERE EXISTS (
-		SELECT 1
-		FROM staging.ocorrencias_prazo P
-		WHERE s1.id_atendimento = p.id_atendimento
-		AND p.descricao_prazo = 'Avulso'
-	)
-	AND EXISTS (
-		SELECT 1
-		FROM staging.view_ocorrencias s2
-		WHERE s1.datahora_reclamacao = s2.datahora_reclamacao
-		AND s1.id_atendimento IS DISTINCT FROM s2.id_atendimento
-		AND s1.id_ocorrencia = s2.id_ocorrencia
-	);
-
 	INSERT INTO dw.dim_status_motivo_solucao_atendimento (
 		descricao_status_atendimento, descricao_motivo_atendimento,
 		descricao_solucao_atendimento, descricao_prazo_atendimento
@@ -33,7 +17,7 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 		COALESCE(descricao_status_atendimento, 'Pendente atendimento') descricao_status_atendimento,
 		COALESCE(descricao_motivo_atendimento, 'Sem motivo de atendimento') descricao_motivo_atendimento,
 		COALESCE(descricao_solucao_atendimento, 'Sem solução') descricao_solucao_atendimento,
-		descricao_prazo_atendimento
+		COALESCE(descricao_prazo_atendimento, 'Pendente atendimento') descricao_prazo_atendimento
 	FROM staging.view_ocorrencias
 	ON CONFLICT (descricao_status_atendimento, descricao_motivo_atendimento,
 		descricao_solucao_atendimento, descricao_prazo_atendimento) DO NOTHING;
@@ -109,7 +93,7 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 
 	MERGE INTO dw.accfact_ocorrencias_ip t
 	USING (
-		SELECT
+		SELECT DISTINCT ON (s.id_ocorrencia, s.id_atendimento_merge)
 			COALESCE(d_r.data_reclamacao_key, -1) data_reclamacao_key,
 			COALESCE(d_au.data_autorizacao_key, -1) data_autorizacao_key,
 			COALESCE(d_at.data_atendimento_key, -1) data_atendimento_key,
@@ -126,21 +110,21 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 			COALESCE(smsa.status_motivo_solucao_key, -1) status_motivo_solucao_key,
 			COALESCE(toso.tipo_origem_status_key, -1) tipo_origem_status_key,
 			COALESCE(e.equipe_key, -1) equipe_key,
+			COALESCE(reab.reabertura_ocorrencia_key, -1) reabertura_ocorrencia_key,
 			s.id_ocorrencia,
 			s.id_ordem_servico,
-			s.index_orderm_servico,
+			s.index_ordem_servico,
 			s.id_atendimento,
-			s.id_reprogramacao,
+			s.id_atendimento_merge,
 			s.protocolo_solicitacao,
 			s.contagem_solicitacao,
-			CASE
-				WHEN datahora_atendimento IS NOT NULL THEN 1
-				ELSE 0
-			END contagem_atendimento,
+			s.descricao_motivo_reabertura,
+			s.foi_reprogramada,
+			s.contagem_atendimento,
 			EXTRACT(EPOCH FROM (datahora_autorizacao_ocorrencia - datahora_reclamacao)) / 60.0 tempo_para_autorizacao_minutos,
 			EXTRACT(EPOCH FROM (datahora_atendimento - datahora_reclamacao)) / 60.0 tempo_para_atendimento_minutos,
 			EXTRACT(EPOCH FROM (datahora_conclusao_atendimento - datahora_inicio_atendimento)) / 60.0 duracao_atendimento_equipe_minutos
-		FROM staging.ocorrencias s
+		FROM staging.view_ocorrencias s
 		LEFT JOIN dw.dim_data_reclamacao d_r
 		ON COALESCE(TO_CHAR(s.datahora_reclamacao, 'YYYYMMDD')::int, -1) = d_r.data_reclamacao_key
 		LEFT JOIN dw.dim_data_autorizacao d_au
@@ -164,16 +148,20 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 		toso.descricao_origem_ocorrencia = s.descricao_origem_ocorrencia AND
 		toso.descricao_status_ocorrencia = s.descricao_status_ocorrencia AND
 		toso.sigla_prioridade_ocorrencia = s.sigla_prioridade_ocorrencia AND
-		toso.descricao_prioridade_ocorrencia = s.descricao_prioridade_ocorrencia
-		LEFT JOIN dw.equipe_manutencao e ON e.descricao_equipe = s.descricao_equipe
+		toso.foi_reprogramada = s.foi_reprogramada
+		LEFT JOIN dw.dim_equipe_manutencao e ON e.descricao_equipe = s.descricao_equipe
+		LEFT JOIN dw.dim_reabertura_ocorrencia reab ON reab.descricao_motivo_reabertura = s.descricao_motivo_reabertura
+		ORDER BY
+		s.id_ocorrencia,
+		s.id_atendimento_merge NULLS FIRST,
+		s.id_atendimento ASC NULLS LAST
 	) AS s
-	ON s.data_reclamacao_key = t.data_reclamacao_key AND s.id_ocorrencia = t.id_ocorrencia
+	ON s.id_ocorrencia = t.id_ocorrencia AND s.id_atendimento_merge IS NOT DISTINCT FROM t.id_atendimento
 	WHEN MATCHED AND (
+		s.id_atendimento IS DISTINCT FROM t.id_atendimento OR
 		s.datahora_autorizacao_ocorrencia IS DISTINCT FROM t.datahora_autorizacao_ocorrencia OR
 		s.datahora_ordem_servico IS DISTINCT FROM t.datahora_ordem_servico OR
 		s.datahora_limite_atendimento IS DISTINCT FROM t.datahora_limite_atendimento OR
-		s.datahora_inicio_atendimento IS DISTINCT FROM t.datahora_inicio_atendimento OR
-		s.datahora_conclusao_atendimento IS DISTINCT FROM t.datahora_conclusao_atendimento OR
 		s.datahora_atendimento IS DISTINCT FROM t.datahora_atendimento OR
 		s.ponto_servico_key IS DISTINCT FROM t.ponto_servico_key OR
 		s.solicitante_key IS DISTINCT FROM t.solicitante_key OR
@@ -181,9 +169,93 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 		s.tipo_origem_status_key IS DISTINCT FROM t.tipo_origem_status_key OR
 		s.equipe_key IS DISTINCT FROM t.equipe_key OR
 		s.id_ordem_servico IS DISTINCT FROM t.id_ordem_servico OR
-		s.id_atendimento IS DISTINCT FROM t.id_atendimento OR
-		s.id_reprogramacao IS DISTINCT FROM t.id_reprogramacao
+		s.index_ordem_servico IS DISTINCT FROM t.index_ordem_servico OR
+		s.protocolo_solicitacao IS DISTINCT FROM t.protocolo_solicitacao OR
+		s.contagem_solicitacao IS DISTINCT FROM t.contagem_solicitacao OR
+		s.contagem_atendimento IS DISTINCT FROM t.contagem_atendimento OR
+		s.reabertura_ocorrencia_key IS DISTINCT FROM t.reabertura_ocorrencia_key
+	) THEN
+	UPDATE SET
+	data_autorizacao_key = s.data_autorizacao_key,
+	data_atendimento_key = s.data_atendimento_key,
+	data_turno_equipe_key = s.data_turno_equipe_key,
+	datahora_autorizacao_ocorrencia = s.datahora_autorizacao_ocorrencia,
+	datahora_ordem_servico = s.datahora_ordem_servico,
+	datahora_limite_atendimento = s.datahora_limite_atendimento,
+	datahora_inicio_atendimento = s.datahora_inicio_atendimento,
+	datahora_conclusao_atendimento = s.datahora_conclusao_atendimento,
+	datahora_atendimento = s.datahora_atendimento,
+	ponto_servico_key = s.ponto_servico_key,
+	solicitante_key = s.solicitante_key,
+	status_motivo_solucao_key = s.status_motivo_solucao_key,
+	tipo_origem_status_key = s.tipo_origem_status_key,
+	equipe_key = s.equipe_key,
+	id_ordem_servico = s.id_ordem_servico,
+	index_ordem_servico = s.index_ordem_servico,
+	id_atendimento = s.id_atendimento,
+	protocolo_solicitacao = s.protocolo_solicitacao,
+	contagem_solicitacao = s.contagem_solicitacao,
+	contagem_atendimento = s.contagem_atendimento,
+	tempo_para_autorizacao_minutos = s.tempo_para_autorizacao_minutos,
+	tempo_para_atendimento_minutos = s.tempo_para_atendimento_minutos,
+	duracao_atendimento_equipe_minutos = s.duracao_atendimento_equipe_minutos,
+	reabertura_ocorrencia_key = s.reabertura_ocorrencia_key
+	WHEN NOT MATCHED THEN
+	INSERT (
+		data_reclamacao_key, data_autorizacao_key, data_atendimento_key,
+		data_turno_equipe_key, datahora_reclamacao, datahora_autorizacao_ocorrencia,
+		datahora_ordem_servico, datahora_limite_atendimento,
+		datahora_inicio_atendimento, datahora_conclusao_atendimento,
+		datahora_atendimento, ponto_servico_key, solicitante_key,
+		status_motivo_solucao_key, tipo_origem_status_key,
+		reabertura_ocorrencia_key, equipe_key, id_ocorrencia,
+		id_ordem_servico, index_ordem_servico, id_atendimento,
+		protocolo_solicitacao, contagem_solicitacao, contagem_atendimento,
+		tempo_para_autorizacao_minutos, tempo_para_atendimento_minutos,
+		duracao_atendimento_equipe_minutos
+	) VALUES (
+		s.data_reclamacao_key, s.data_autorizacao_key, s.data_atendimento_key,
+		s.data_turno_equipe_key, s.datahora_reclamacao, s.datahora_autorizacao_ocorrencia,
+		s.datahora_ordem_servico, s.datahora_limite_atendimento,
+		s.datahora_inicio_atendimento, s.datahora_conclusao_atendimento,
+		s.datahora_atendimento, s.ponto_servico_key, s.solicitante_key,
+		s.status_motivo_solucao_key, s.tipo_origem_status_key,
+		s.reabertura_ocorrencia_key, s.equipe_key, s.id_ocorrencia,
+		s.id_ordem_servico, s.index_ordem_servico, s.id_atendimento,
+		s.protocolo_solicitacao, s.contagem_solicitacao, s.contagem_atendimento,
+		s.tempo_para_autorizacao_minutos, s.tempo_para_atendimento_minutos,
+		s.duracao_atendimento_equipe_minutos
+	);
+
+	INSERT INTO dw.dim_tipo_origem_status_ocorrencia (
+		id_tipo_ocorrencia, descricao_tipo_ocorrencia, id_origem_ocorrencia,
+		descricao_origem_ocorrencia, cor_rgb_origem_ocorrencia, id_status_ocorrencia,
+		descricao_status_ocorrencia, sigla_prioridade_ocorrencia,
+		descricao_prioridade_ocorrencia, foi_reprogramada
 	)
+	SELECT DISTINCT
+		id_tipo_ocorrencia, descricao_tipo_ocorrencia, id_origem_ocorrencia,
+		descricao_origem_ocorrencia, cor_rgb_origem_ocorrencia, -10 id_status_ocorrencia,
+		'Excluída' descricao_status_ocorrencia, sigla_prioridade_ocorrencia,
+		descricao_prioridade_ocorrencia, foi_reprogramada
+	FROM staging.view_ocorrencias_excluidas
+	ON CONFLICT (
+		descricao_tipo_ocorrencia, descricao_origem_ocorrencia,
+		descricao_status_ocorrencia,
+		sigla_prioridade_ocorrencia, foi_reprogramada
+	) DO NOTHING;
+
+	UPDATE dw.accfact_ocorrencias_ip f
+	SET tipo_origem_status_key = toso.tipo_origem_status_key
+	FROM staging.view_ocorrencias_excluidas s
+	LEFT JOIN dw.dim_tipo_origem_status_ocorrencia toso ON
+		toso.descricao_tipo_ocorrencia = s.descricao_tipo_ocorrencia AND
+		toso.descricao_origem_ocorrencia = s.descricao_origem_ocorrencia AND
+		toso.descricao_status_ocorrencia = s.descricao_status_ocorrencia AND
+		toso.sigla_prioridade_ocorrencia = s.sigla_prioridade_ocorrencia AND
+		toso.foi_reprogramada = s.foi_reprogramada
+	WHERE f.id_ocorrencia = s.id_ocorrencia
+	AND f.id_atendimento IS NOT DISTINCT FROM s.id_atendimento;
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {

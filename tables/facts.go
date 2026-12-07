@@ -84,7 +84,8 @@ func FatoAccumulatingOcorrenciaIlumincacaoPublica(dbpool *pgxpool.Pool) {
 	 Os fatos são o tempo transcorrido entre milestones e contagem de solicitações e
 	 atendimento. O grão é uma linha por ocorrência de iluminação pública.';
 
-	CREATE UNIQUE INDEX IF NOT EXISTS idx_accfact_id_ocorrencia ON dw.accfact_ocorrencias_ip (data_reclamacao_key, id_ocorrencia, COALESCE(id_atendimento, -1));
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_accfact_id_ocorrencia_atendimento ON dw.accfact_ocorrencias_ip (id_ocorrencia, id_atendimento) WHERE id_atendimento IS NOT NULL;
+	CREATE UNIQUE INDEX IF NOT EXISTS idx_accfact_id_ocorrencia_null ON dw.accfact_ocorrencias_ip (id_ocorrencia) WHERE id_atendimento IS NULL;
 	`
 
 	_, err := dbpool.Exec(context.Background(), query)
