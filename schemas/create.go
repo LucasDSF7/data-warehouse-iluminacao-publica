@@ -18,6 +18,21 @@ func SchemaDW(dbpool *pgxpool.Pool) {
 	}
 }
 
+func SchemaLookup(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE SCHEMA IF NOT EXISTS lookup;
+	COMMENT ON SCHEMA lookup IS 'Schema criado para usuários adicionarem
+	 atributos personalizados à dimensões. Por exemplo, na dimensão 
+	 dw.dim_equipe_manutencao, colocar um valor no atributo tipo_equipe_manutencao
+	 para cada equipe; a dimensão possuirá uma rotina UPDATE protegido com COALESCE
+	 para evitar NULLs na dimensão.';
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 func SchemaStaging(dbpool *pgxpool.Pool) {
 	query := `CREATE SCHEMA IF NOT EXISTS staging;
 	COMMENT ON SCHEMA staging IS 'Schema para armazenamento temporário de dados para etapa de tranformação e carregamento no DW.';

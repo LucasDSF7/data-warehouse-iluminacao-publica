@@ -116,6 +116,8 @@ func DimEquipeManutencao(dbpool *pgxpool.Pool) {
 
 	CREATE UNIQUE INDEX uq_dim_equipe_manuntencao
 	ON dw.dim_equipe_manutencao (descricao_equipe);
+
+	ALTER TABLE dw.dim_equipe_manutencao ADD COLUMN IF NOT EXISTS tipo_equipe VARCHAR(40) DEFAULT 'Indeterminado';
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {

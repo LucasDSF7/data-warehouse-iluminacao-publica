@@ -251,11 +251,32 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 	LEFT JOIN dw.dim_tipo_origem_status_ocorrencia toso ON
 		toso.descricao_tipo_ocorrencia = s.descricao_tipo_ocorrencia AND
 		toso.descricao_origem_ocorrencia = s.descricao_origem_ocorrencia AND
-		toso.descricao_status_ocorrencia = s.descricao_status_ocorrencia AND
+		toso.descricao_status_ocorrencia = 'Excluída' AND -- Aponta para novo status.
 		toso.sigla_prioridade_ocorrencia = s.sigla_prioridade_ocorrencia AND
 		toso.foi_reprogramada = s.foi_reprogramada
 	WHERE f.id_ocorrencia = s.id_ocorrencia
 	AND f.id_atendimento IS NOT DISTINCT FROM s.id_atendimento;
+
+	WITH menor_datahora_atendimento AS (
+		SELECT
+			min(COALESCE(datahora_conclusao_atendimento, datahora_inicio_atendimento)) datahora_atendimento_minimo
+		FROM staging.ocorrencias
+	)
+	DELETE
+	FROM dw.accfact_ocorrencias_ip f
+	USING menor_datahora_atendimento m_dh
+	WHERE f.datahora_atendimento >= m_dh.datahora_atendimento_minimo
+	AND NOT EXISTS (
+		SELECT 1
+		FROM staging.ocorrencias s
+		WHERE s.id_atendimento = f.id_atendimento
+	);
+
+	UPDATE dw.dim_equipe_manutencao d
+	SET tipo_equipe = COALESCE(l.tipo_equipe, 'Indeterminado')
+	FROM lookup.dim_equipe_manutencao l
+	WHERE d.tipo_equipe <> COALESCE(l.tipo_equipe, 'Indeterminado')
+	AND d.descricao_equipe = l.descricao_equipe;
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {
