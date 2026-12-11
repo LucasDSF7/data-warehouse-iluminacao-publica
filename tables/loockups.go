@@ -7,7 +7,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-func DimEquipeManutencaoLoockUp(dbpool *pgxpool.Pool) {
+func DimEquipeManutencaoLookUp(dbpool *pgxpool.Pool) {
 	query := `
 	CREATE TABLE IF NOT EXISTS lookup.dim_equipe_manutencao (
 		descricao_equipe VARCHAR(30),
@@ -33,6 +33,31 @@ func DimEquipeManutencaoLoockUp(dbpool *pgxpool.Pool) {
 		END tipo_equipe
 	FROM dw.dim_equipe_manutencao
 	ON CONFLICT (descricao_equipe) DO NOTHING;
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
+func DimTipoOrigemStatusOcorrenciaLookup(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE TABLE IF NOT EXISTS lookup.dim_tipo_origem_status_ocorrencia (
+		descricao_origem_ocorrencia VARCHAR(50),
+		descricao_origem_reclamacao VARCHAR(50)
+	);
+
+	INSERT INTO lookup.dim_tipo_origem_status_ocorrencia (
+		descricao_origem_ocorrencia, descricao_origem_reclamacao
+	)
+	VALUES
+		('App', 'Munícipe'),
+		('Bright City', 'Telegestão'),
+		('Call Center', 'Munícipe'),
+		('Chatbot', 'Munícipe'),
+		('Internet', 'Munícipe'),
+		('Prefeitura', 'Prefeitura'),
+		('Ronda própria', 'Ronda');
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {

@@ -277,6 +277,12 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 	FROM lookup.dim_equipe_manutencao l
 	WHERE d.tipo_equipe <> COALESCE(l.tipo_equipe, 'Indeterminado')
 	AND d.descricao_equipe = l.descricao_equipe;
+
+	UPDATE dw.dim_tipo_origem_status_ocorrencia d
+	SET descricao_origem_reclamacao = COALESCE(l.descricao_origem_reclamacao, 'Indeterminado')
+	FROM lookup.dim_tipo_origem_status_ocorrencia l
+	WHERE l.descricao_origem_ocorrencia = d.descricao_origem_ocorrencia
+	AND COALESCE(l.descricao_origem_reclamacao, 'Indeterminado') <> d.descricao_origem_reclamacao;
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {

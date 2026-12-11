@@ -81,3 +81,57 @@ func AlertaFaltaFaseComando(dbpool *pgxpool.Pool) {
 // a luminária LED possui defeito no driver, sendo necessário
 // intervenção em campo.
 func TicketFalhaDriver(dbpool *pgxpool.Pool) {}
+
+func TicketSensorDefeito(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE OR REPLACE VIEW tickets.sensor_defeito AS
+	WITH luminancia_media_ultimo_dia AS (
+		SELECT f.lcu_key, f.ponto_servico_key, avg(f.luminancia) luminancia_media
+		FROM dw.fato_comunicacoes_iot f
+		WHERE datahora_comunicacao >= CURRENT_TIMESTAMP::timestamp - INTERVAL '1 day'
+		AND EXTRACT(HOUR FROM datahora_comunicacao) BETWEEN 9 AND 16
+		GROUP BY f.lcu_key, f.ponto_servico_key
+		HAVING avg(f.luminancia) <= 10
+	)
+	SELECT l.id_lcu, l.deveui, p.id_ponto_servico, p.tipo_altura_poste
+	FROM luminancia_media_ultimo_dia f
+	JOIN dw.dim_lcu l ON l.lcu_key = f.lcu_key
+	JOIN dw.dim_ponto_servico p ON p.ponto_servico_key = f.ponto_servico_key
+	AND l.e_instalado = 'Instalado'
+	AND l.indicador_linha_valida = 'Corrente'
+	AND NOT EXISTS (
+		SELECT 1
+		FROM dw.accfact_tickets_iot t
+		WHERE t.lcu_key = l.lcu_key
+		AND (
+			t.status_ticket = 'À distribuir' OR (
+				t.status_ticket = 'Completo' AND t.datahora_conclusao::date = CURRENT_DATE
+			)
+		)
+	);
+
+	CREATE OR REPLACE VIEW tickets.fake_sensor_defeito AS
+	WITH luminancia_media_ultimo_dia AS (
+		SELECT f.lcu_key, f.ponto_servico_key, avg(f.luminancia) luminancia_media
+		FROM dw.fato_comunicacoes_iot f
+		WHERE datahora_comunicacao >= CURRENT_TIMESTAMP::timestamp - INTERVAL '1 day'
+		AND EXTRACT(HOUR FROM datahora_comunicacao) BETWEEN 9 AND 16
+		GROUP BY f.lcu_key, f.ponto_servico_key
+		HAVING avg(f.luminancia) <= 10
+	)
+	SELECT l.id_lcu, l.deveui
+	FROM dw.accfact_tickets_iot t
+	JOIN dw.dim_lcu l ON l.lcu_key = t.lcu_key AND l.e_instalado = 'Instalado' AND l.indicador_linha_valida = 'Corrente'
+	AND t.status_ticket = 'À distribuir'
+	AND t.tipo_ticket = 'Lâmp. Acesa Durante o Dia - Sensor com defeito'
+	AND NOT EXISTS (
+		SELECT 1
+		FROM luminancia_media_ultimo_dia f
+		WHERE f.lcu_key = t.lcu_key
+	);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
