@@ -138,6 +138,23 @@ func StagingImpossibilidades(dbpool *pgxpool.Pool) {
 	}
 }
 
+func StagingSolicitacoesIp(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE TABLE IF NOT EXISTS staging.solicitacoes_ip (
+		id_solicitacao INT,
+		descricao_status_solicitacao VARCHAR(30),
+		descricao_origem_solicitacao VARCHAR(30),
+		id_ocorrencia INT
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_ocorrencia_solicitacao ON staging.solicitacoes_ip (id_ocorrencia);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 func StagingTicketsIot(dbpool *pgxpool.Pool) {
 	query := `CREATE TABLE IF NOT EXISTS staging.tickets_iot (
 		id_ticket VARCHAR(30),

@@ -76,6 +76,79 @@ func AlertaFaltaFaseComando(dbpool *pgxpool.Pool) {
 	}
 }
 
+func LCUSemComunciacaoIot(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE OR REPLACE VIEW tickets.lcu_sem_comunicacao AS
+	SELECT l.id_lcu, l.nome_lcu, l.deveui, l.id_exati_lcu, p.tipo_altura_poste,
+		u.intervalo_sem_comunicacao, t.timedelta, t.timedelta * 3 limiar_comunicacao,
+		'Sem Comunicação' categoria, l.latitude_lcu, l.longitude_lcu
+	FROM dw.ultima_comunicacao_iot u
+	JOIN tickets.tempo_medio_comunicacao_iot t ON t.lcu_key = u.lcu_key
+	LEFT JOIN dw.dim_lcu l ON l.lcu_key = u.lcu_key
+	LEFT JOIN dw.dim_ponto_servico p ON p.ponto_servico_key = u.ponto_servico_key
+	WHERE (CURRENT_TIMESTAMP::timestamp - u.datahora_comunicacao) > COALESCE(t.timedelta * 3, INTERVAL '12 hour');
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
+func OcorrenciasParaRemoverExati(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE OR REPLACE VIEW tickets.ocorrencias_para_remocao AS (
+		SELECT f.id_ocorrencia, s.id_solicitacao, toso.descricao_status_ocorrencia, toso.descricao_origem_ocorrencia,
+			toso.descricao_tipo_ocorrencia,
+			CASE
+				WHEN toso.foi_reprogramada = 'Sem reprogramação' AND ro.possui_reabertura = 'Ocorrência sem reabertura'
+					THEN true
+				ELSE false
+			END possivel_excluir
+		FROM dw.accfact_ocorrencias_ip f
+		LEFT JOIN dw.dim_tipo_origem_status_ocorrencia toso
+		ON toso.tipo_origem_status_key = f.tipo_origem_status_key
+		LEFT JOIN dw.dim_reabertura_ocorrencia ro
+		ON ro.reabertura_ocorrencia_key = f.reabertura_ocorrencia_key
+		LEFT JOIN staging.solicitacoes_ip s ON
+		s.id_ocorrencia = f.id_ocorrencia
+		AND toso.descricao_origem_ocorrencia = s.descricao_origem_solicitacao
+		WHERE contagem_atendimento = 0
+		AND toso.descricao_origem_ocorrencia = 'Bright City'
+		AND toso.descricao_status_ocorrencia = 'Sem ordem de serviço'
+		AND NOT EXISTS (
+			SELECT 1
+			FROM dw.accfact_tickets_iot t
+			WHERE t.ponto_servico_key = f.ponto_servico_key
+			AND t.status_ticket = 'À distribuir'
+		)
+	);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
+func TempoMedioComunicacaoIot(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE OR REPLACE VIEW tickets.tempo_medio_comunicacao_iot AS
+	WITH delta_times AS (
+		SELECT f.lcu_key, f.datahora_comunicacao - LAG(f.datahora_comunicacao) OVER (PARTITION BY f.lcu_key ORDER BY f.datahora_comunicacao) timedelta
+		FROM dw.fato_comunicacoes_iot f
+		JOIN dw.dim_lcu l ON l.lcu_key = f.lcu_key AND l.indicador_linha_valida = 'Corrente' AND l.e_instalado = 'Instalado'
+	)
+	SELECT lcu_key, AVG(timedelta) timedelta
+	FROM delta_times
+	WHERE timedelta < INTERVAL '15 hour'
+	GROUP BY lcu_key
+	ORDER BY timedelta;
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 // Um ticket é um tipo de falha/ocorrência/alarme do
 // sistema de telegestão. Falha no Driver indica que
 // a luminária LED possui defeito no driver, sendo necessário
@@ -129,6 +202,28 @@ func TicketSensorDefeito(dbpool *pgxpool.Pool) {
 		FROM luminancia_media_ultimo_dia f
 		WHERE f.lcu_key = t.lcu_key
 	);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
+func UltimaComunicacaoIot(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE OR REPLACE VIEW dw.ultima_comunicacao_iot AS
+	WITH ultima AS (
+		SELECT f.lcu_key, ponto_servico_key, MAX(datahora_comunicacao) datahora_comunicacao
+		FROM dw.fato_comunicacoes_iot f
+		JOIN dw.dim_lcu l ON l.lcu_key = f.lcu_key -- Não pode ser usado LEFT JOIN.
+		AND l.indicador_linha_valida = 'Corrente' AND l.e_instalado = 'Instalado'
+		GROUP BY f.lcu_key, ponto_servico_key
+	)
+	SELECT lcu_key, ponto_servico_key, datahora_comunicacao,
+	CURRENT_TIMESTAMP::timestamp - datahora_comunicacao AS intervalo_sem_comunicacao,
+	EXTRACT(epoch FROM CURRENT_TIMESTAMP::timestamp - datahora_comunicacao)::int / 60 minutos_sem_comunicar,
+	FLOOR(EXTRACT(epoch FROM CURRENT_TIMESTAMP::timestamp - datahora_comunicacao) / 3600) horas_sem_comunicar
+	FROM ultima;
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {
