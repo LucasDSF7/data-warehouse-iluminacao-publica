@@ -78,15 +78,23 @@ func AlertaFaltaFaseComando(dbpool *pgxpool.Pool) {
 
 func LCUSemComunciacaoIot(dbpool *pgxpool.Pool) {
 	query := `
-	CREATE OR REPLACE VIEW tickets.lcu_sem_comunicacao AS
-	SELECT l.id_lcu, l.nome_lcu, l.deveui, l.id_exati_lcu, p.tipo_altura_poste,
-		u.intervalo_sem_comunicacao, t.timedelta, t.timedelta * 3 limiar_comunicacao,
-		'Sem Comunicação' categoria, l.latitude_lcu, l.longitude_lcu
+	SELECT l.id_lcu, l.nome_lcu, l.deveui, l.lcu_key, l.id_exati_lcu, p.tipo_altura_poste,
+		u.intervalo_sem_comunicacao, 'Sem Comunicação' categoria, u.datahora_comunicacao,
+		f.descricao_tipo_ocorrencia, f.descricao_tipo_solicitacao
 	FROM dw.ultima_comunicacao_iot u
-	JOIN tickets.tempo_medio_comunicacao_iot t ON t.lcu_key = u.lcu_key
 	LEFT JOIN dw.dim_lcu l ON l.lcu_key = u.lcu_key
 	LEFT JOIN dw.dim_ponto_servico p ON p.ponto_servico_key = u.ponto_servico_key
-	WHERE (CURRENT_TIMESTAMP::timestamp - u.datahora_comunicacao) > COALESCE(t.timedelta * 3, INTERVAL '12 hour');
+	LEFT JOIN dw.ocorrencias_ip f ON f.ponto_servico_key = u.ponto_servico_key
+	AND contagem_atendimento = 0 AND descricao_status_ocorrencia <> 'Excluída' AND f.descricao_tipo_solicitacao = 'Corretiva IPAD e IPAN'
+	WHERE (CURRENT_TIMESTAMP::timestamp - u.datahora_comunicacao) >= INTERVAL '14 hour'
+	AND NOT EXISTS (
+		SELECT 1
+		FROM dw.accfact_tickets_iot t
+		WHERE t.lcu_key = l.lcu_key
+		AND (
+			t.status_ticket = 'À distribuir' OR (t.status_ticket = 'Completo' AND t.datahora_conclusao > u.datahora_comunicacao)
+		)
+	);
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {

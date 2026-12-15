@@ -58,6 +58,26 @@ func DimTipoOrigemStatusOcorrenciaLookup(dbpool *pgxpool.Pool) {
 		('Internet', 'Munícipe'),
 		('Prefeitura', 'Prefeitura'),
 		('Ronda própria', 'Ronda');
+	
+	ALTER TABLE lookup.dim_tipo_origem_status_ocorrencia ADD COLUMN descricao_tipo_ocorrencia VARCHAR(100);
+	ALTER TABLE lookup.dim_tipo_origem_status_ocorrencia ADD COLUMN descricao_tipo_solicitacao VARCHAR(40);
+
+	INSERT INTO lookup.dim_tipo_origem_status_ocorrencia (
+		descricao_tipo_ocorrencia, descricao_tipo_solicitacao
+	)
+	VALUES
+		('Lâmp. acesa - Sensor com Defeito', 'Corretiva IPAD e IPAN'),
+		('Lâmp. acesa durante dia 16mts', 'Corretiva IPAD e IPAN'),
+		('Lâmp. acesa durante dia', 'Corretiva IPAD e IPAN'),
+		('Lâmp. Acende e Apaga 16mts', 'Corretiva IPAD e IPAN'),
+		('Falha no Driver', 'Corretiva IPAD e IPAN'),
+		('Lâmp. apagada 16mts', 'Corretiva IPAD e IPAN'),
+		('Baixo Fator de Potência', 'Corretiva IPAD e IPAN'),
+		('Lâmp. apagada', 'Corretiva IPAD e IPAN'),
+		('Lâmp. oscilando', 'Corretiva IPAD e IPAN'),
+		('Lâmp. Acende e Apaga', 'Corretiva IPAD e IPAN'),
+		('LCU sem comunicação', 'Corretiva IPAD e IPAN'),
+		('Lâmp. apagada - Interferência Luminosa', 'Corretiva IPAD e IPAN');
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {

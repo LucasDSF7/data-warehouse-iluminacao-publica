@@ -37,10 +37,13 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 		id_status_ocorrencia, foi_reprogramada
 	)
 	SELECT DISTINCT
-		descricao_tipo_ocorrencia, descricao_origem_ocorrencia,
-		descricao_status_ocorrencia,
-		sigla_prioridade_ocorrencia, descricao_prioridade_ocorrencia,
-		id_status_ocorrencia, foi_reprogramada
+		COALESCE(descricao_tipo_ocorrencia, 'Indeterminado'),
+		COALESCE(descricao_origem_ocorrencia, 'Indeterminado'),
+		COALESCE(descricao_status_ocorrencia, 'Indeterminado'),
+		COALESCE(sigla_prioridade_ocorrencia, 'Indeterminado'),
+		COALESCE(descricao_prioridade_ocorrencia, 'Indeterminado'),
+		COALESCE(id_status_ocorrencia, -1),
+		COALESCE(foi_reprogramada, 'Indeterminado')
 	FROM staging.view_ocorrencias
 	ON CONFLICT (
 		descricao_tipo_ocorrencia, descricao_origem_ocorrencia,
@@ -283,6 +286,12 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 	FROM lookup.dim_tipo_origem_status_ocorrencia l
 	WHERE l.descricao_origem_ocorrencia = d.descricao_origem_ocorrencia
 	AND COALESCE(l.descricao_origem_reclamacao, 'Indeterminado') <> d.descricao_origem_reclamacao;
+
+	UPDATE dw.dim_tipo_origem_status_ocorrencia d
+	SET descricao_tipo_solicitacao = COALESCE(l.descricao_tipo_solicitacao, 'A definir')
+	FROM lookup.dim_tipo_origem_status_ocorrencia l
+	WHERE l.descricao_tipo_ocorrencia = d.descricao_tipo_ocorrencia
+	AND COALESCE(l.descricao_tipo_solicitacao, 'A definir') <> d.descricao_tipo_solicitacao;
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {
@@ -291,7 +300,8 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 }
 
 func MergeAccFactTicketIot(dbpool *pgxpool.Pool) {
-	query := `MERGE INTO dw.accfact_tickets_iot t
+	query := `
+	MERGE INTO dw.accfact_tickets_iot t
 	USING (
 		SELECT s.id_ticket, s.status, s.tipo_ticket, s.datahora_criacao,
 		s.datahora_iniciado, s.datahora_cancelado, s.datahora_conclusao,
@@ -323,7 +333,11 @@ func MergeAccFactTicketIot(dbpool *pgxpool.Pool) {
 		
 	) AS s
 	ON s.id_ticket = t.id_ticket
-	WHEN MATCHED AND s.status IS DISTINCT FROM t.status_ticket THEN
+	WHEN MATCHED AND (
+		s.status IS DISTINCT FROM t.status_ticket OR
+		s.lcu_key IS DISTINCT FROM t.lcu_key OR
+		s.ponto_servico_key IS DISTINCT FROM t.ponto_servico_key
+	) THEN
 	UPDATE SET
 	status_ticket = COALESCE(s.status, t.status_ticket),
 	data_criacao_key = COALESCE(s.data_criacao_key, t.data_criacao_key),
@@ -351,8 +365,6 @@ func MergeAccFactTicketIot(dbpool *pgxpool.Pool) {
 		s.datahora_cancelado, s.datahora_conclusao, s.status, s.tipo_ticket,
 		s.ponto_servico_key, EXTRACT(EPOCH FROM (s.datahora_conclusao - s.datahora_criacao))::int / 60
 	);
-
-	TRUNCATE TABLE staging.tickets_iot;
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {

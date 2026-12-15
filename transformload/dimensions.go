@@ -30,7 +30,7 @@ func UpdateInsertDimLcu(dbpool *pgxpool.Pool, cidade string) {
 			longitude_lcu, id_grupo_ip, nome_grupo_ip, e_instalado,
 			data_validacao_linha
 		)
-		SELECT
+		SELECT DISTINCT
 			s.id_lcu,
 			s.codigo_barras,
 			s.deveui,

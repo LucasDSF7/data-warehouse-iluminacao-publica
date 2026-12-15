@@ -372,6 +372,7 @@ func DimTipoOrigemStatusOcorrencia(dbpool *pgxpool.Pool) {
 		foi_reprogramada);
 	
 	ALTER TABLE dw.dim_tipo_origem_status_ocorrencia ADD COLUMN descricao_origem_reclamacao VARCHAR(50) DEFAULT 'Indeterminado';
+	ALTER TABLE dw.dim_tipo_origem_status_ocorrencia ADD COLUMN descricao_tipo_solicitacao VARCHAR(40) DEFAULT 'A definir';
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {
