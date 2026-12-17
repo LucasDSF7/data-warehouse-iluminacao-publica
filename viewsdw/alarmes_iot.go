@@ -8,6 +8,7 @@ import (
 )
 
 func AlertaComandoDesligado(dbpool *pgxpool.Pool) {
+	UltimaComunicacaoIot(dbpool)
 	query := `WITH horas_em_comunicar AS (
 		SELECT ultima_comunicacao_iot.lcu_key,
 		ultima_comunicacao_iot.ponto_servico_key,
@@ -52,6 +53,7 @@ func AlertaComandoDesligado(dbpool *pgxpool.Pool) {
 // Foi adicionada uma restrição para evitar disparar alerta com
 // poucos registros de falta de fase.
 func AlertaFaltaFaseComando(dbpool *pgxpool.Pool) {
+	UltimaComunicacaoIot(dbpool)
 	query := `CREATE OR REPLACE VIEW tickets.alerta_comando_falta_fase AS
 	WITH contagem_falta_fase AS (
 		SELECT p.idcomando, count(l.lcu_key) FILTER (WHERE s.tensao <= 80) count_falta
@@ -77,10 +79,12 @@ func AlertaFaltaFaseComando(dbpool *pgxpool.Pool) {
 }
 
 func LCUSemComunciacaoIot(dbpool *pgxpool.Pool) {
+	UltimaComunicacaoIot(dbpool)
 	query := `
-	SELECT l.id_lcu, l.nome_lcu, l.deveui, l.lcu_key, l.id_exati_lcu, p.tipo_altura_poste,
-		u.intervalo_sem_comunicacao, 'Sem Comunicação' categoria, u.datahora_comunicacao,
-		f.descricao_tipo_ocorrencia, f.descricao_tipo_solicitacao
+	CREATE OR REPLACE VIEW tickets.lcu_sem_comunicacao AS
+	SELECT l.id_lcu, l.nome_lcu, l.deveui, l.lcu_key, l.id_exati_lcu,
+		u.intervalo_sem_comunicacao, 'Sem Comunicação' categoria,
+		l.latitude_lcu, l.longitude_lcu
 	FROM dw.ultima_comunicacao_iot u
 	LEFT JOIN dw.dim_lcu l ON l.lcu_key = u.lcu_key
 	LEFT JOIN dw.dim_ponto_servico p ON p.ponto_servico_key = u.ponto_servico_key
@@ -92,7 +96,7 @@ func LCUSemComunciacaoIot(dbpool *pgxpool.Pool) {
 		FROM dw.accfact_tickets_iot t
 		WHERE t.lcu_key = l.lcu_key
 		AND (
-			t.status_ticket = 'À distribuir' OR (t.status_ticket = 'Completo' AND t.datahora_conclusao > u.datahora_comunicacao)
+			t.status_ticket IN ('À distribuir', 'Em progresso') OR (t.status_ticket = 'Completo' AND t.datahora_conclusao > u.datahora_comunicacao)
 		)
 	);
 	`
@@ -161,7 +165,41 @@ func TempoMedioComunicacaoIot(dbpool *pgxpool.Pool) {
 // sistema de telegestão. Falha no Driver indica que
 // a luminária LED possui defeito no driver, sendo necessário
 // intervenção em campo.
-func TicketFalhaDriver(dbpool *pgxpool.Pool) {}
+func TicketFalhaDriver(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE OR REPLACE VIEW tickets.falhadriver_heuristico AS
+	SELECT
+		s.id_lcu,
+		s.nome_lcu,
+		s.deveui,
+		s.id_ponto_servico,
+		s.tipo_altura_poste,
+		u.datahora_comunicacao,
+		s.potencia,
+		h.potencia_media AS heuristica_potencia_nominal,
+		'Falha no Driver' AS categoria,
+		s.latitude,
+		s.longitude
+	FROM dw.ultima_comunicacao_iot_noturna u
+	JOIN dw.view_comunicacoes_iot s ON u.lcu_key = s.lcu_key AND s.datahora_comunicacao = u.datahora_comunicacao
+	LEFT JOIN tickets.heuristica_potencia_nominal_lcu_v2 h ON h.lcu_key = u.lcu_key
+	WHERE s.potencia < (h.potencia_media * 0.5) AND s.potencia > 0 AND s.tensao > 100
+	AND NOT EXISTS (
+		SELECT 1
+		FROM dw.accfact_tickets_iot t
+		WHERE t.lcu_key = u.lcu_key AND (
+			t.status_ticket IN ('À distribuir', 'Em progresso') OR (
+				t.status_ticket = 'Completo' AND t.datahora_conclusao > u.datahora_comunicacao
+			)
+		)
+	)
+	AND s.e_instalado = 'Instalado';
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
 
 func TicketSensorDefeito(dbpool *pgxpool.Pool) {
 	query := `
@@ -169,12 +207,20 @@ func TicketSensorDefeito(dbpool *pgxpool.Pool) {
 	WITH luminancia_media_ultimo_dia AS (
 		SELECT f.lcu_key, f.ponto_servico_key, avg(f.luminancia) luminancia_media
 		FROM dw.fato_comunicacoes_iot f
-		WHERE datahora_comunicacao >= CURRENT_TIMESTAMP::timestamp - INTERVAL '1 day'
+		WHERE datahora_comunicacao >= CURRENT_TIMESTAMP::timestamp - INTERVAL '2 day'
 		AND EXTRACT(HOUR FROM datahora_comunicacao) BETWEEN 9 AND 16
 		GROUP BY f.lcu_key, f.ponto_servico_key
-		HAVING avg(f.luminancia) <= 10
+		HAVING avg(f.luminancia) = 0
 	)
-	SELECT l.id_lcu, l.deveui, p.id_ponto_servico, p.tipo_altura_poste
+	SELECT
+		l.id_lcu,
+		l.nome_lcu,
+		l.deveui,
+		p.id_ponto_servico,
+		p.tipo_altura_poste,
+		'Lâmp. Acesa Durante o Dia - Sensor com defeito' categoria,
+		l.latitude_lcu,
+		l.longitude_lcu
 	FROM luminancia_media_ultimo_dia f
 	JOIN dw.dim_lcu l ON l.lcu_key = f.lcu_key
 	JOIN dw.dim_ponto_servico p ON p.ponto_servico_key = f.ponto_servico_key
@@ -193,16 +239,18 @@ func TicketSensorDefeito(dbpool *pgxpool.Pool) {
 
 	CREATE OR REPLACE VIEW tickets.fake_sensor_defeito AS
 	WITH luminancia_media_ultimo_dia AS (
-		SELECT f.lcu_key, f.ponto_servico_key, avg(f.luminancia) luminancia_media
+		SELECT f.lcu_key, avg(f.luminancia) AS luminancia_media
 		FROM dw.fato_comunicacoes_iot f
-		WHERE datahora_comunicacao >= CURRENT_TIMESTAMP::timestamp - INTERVAL '1 day'
-		AND EXTRACT(HOUR FROM datahora_comunicacao) BETWEEN 9 AND 16
-		GROUP BY f.lcu_key, f.ponto_servico_key
-		HAVING avg(f.luminancia) <= 10
+		WHERE f.datahora_comunicacao >= (CURRENT_TIMESTAMP::timestamp - '2 days'::interval)
+		AND EXTRACT(hour FROM f.datahora_comunicacao) BETWEEN 9 AND 16
+		GROUP BY f.lcu_key
+		HAVING avg(f.luminancia) = 0
 	)
-	SELECT l.id_lcu, l.deveui
+	SELECT t.id_ticket, l.id_lcu, l.deveui, '_6_canceled' novo_status, 'LCU está medindo luminância.' informacoes
 	FROM dw.accfact_tickets_iot t
-	JOIN dw.dim_lcu l ON l.lcu_key = t.lcu_key AND l.e_instalado = 'Instalado' AND l.indicador_linha_valida = 'Corrente'
+	JOIN dw.dim_lcu l ON l.lcu_key = t.lcu_key
+	AND l.e_instalado = 'Instalado'
+	AND l.indicador_linha_valida = 'Corrente'
 	AND t.status_ticket = 'À distribuir'
 	AND t.tipo_ticket = 'Lâmp. Acesa Durante o Dia - Sensor com defeito'
 	AND NOT EXISTS (

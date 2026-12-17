@@ -26,7 +26,7 @@ func UpdateInsertDimLcu(dbpool *pgxpool.Pool, cidade string) {
 
 		INSERT INTO dw.dim_lcu (
 			id_lcu, codigo_barras, deveui, nome_lcu,
-			id_exati_lcu, datahora_cadastro, cidade, latitude_lcu,
+			id_exati_lcu, datahora_cadastro, cidade_lcu, latitude_lcu,
 			longitude_lcu, id_grupo_ip, nome_grupo_ip, e_instalado,
 			data_validacao_linha
 		)
@@ -65,13 +65,13 @@ func UpdateInsertDimLcu(dbpool *pgxpool.Pool, cidade string) {
 			AND t.lcu_key IS DISTINCT FROM -1
 			AND t.e_instalado = 'Instalado'
 			RETURNING id_lcu, codigo_barras, deveui, nome_lcu,
-				id_exati_lcu, datahora_cadastro, cidade, latitude_lcu,
+				id_exati_lcu, datahora_cadastro, cidade_lcu, latitude_lcu,
 				longitude_lcu, id_grupo_ip, nome_grupo_ip, e_instalado,
 				data_validacao_linha
 		)
 		INSERT INTO dw.dim_lcu (
 			id_lcu, codigo_barras, deveui, nome_lcu,
-			id_exati_lcu, datahora_cadastro, cidade, latitude_lcu,
+			id_exati_lcu, datahora_cadastro, cidade_lcu, latitude_lcu,
 			longitude_lcu, id_grupo_ip, nome_grupo_ip, e_instalado,
 			data_validacao_linha
 		)
@@ -105,12 +105,12 @@ func MergeDimPontoServico(dbpool *pgxpool.Pool) {
 	ON t.id_ponto_servico = s."ID Ponto de serviço"::integer
 	WHEN MATCHED AND (
 		t.plaqueta IS DISTINCT FROM COALESCE(s."Número de identificação", 'Não informado') OR
-		t.endereco IS DISTINCT FROM COALESCE(s."Endereço", 'Não informado') OR
+		t.endereco IS DISTINCT FROM INITCAP(COALESCE(s."Endereço", 'Não informado')) OR
 		t.latitude IS DISTINCT FROM s."Latitude"::float OR
 		t.longitude IS DISTINCT FROM s."Longitude"::float OR
-		t.bairro IS DISTINCT FROM COALESCE(s."Bairro - Atributo do ponto", 'Não informado') OR
-		t.logradouro_eixo IS DISTINCT FROM COALESCE(s."Logradouro Eixo", 'Não informado') OR
-		t.logradouro_google IS DISTINCT FROM COALESCE(s."Logradouro Google", 'Não informado') OR
+		t.bairro IS DISTINCT FROM INITCAP(COALESCE(s."Bairro - Atributo do ponto", 'Não informado')) OR
+		t.logradouro_eixo IS DISTINCT FROM INITCAP(COALESCE(s."Logradouro Eixo", 'Não informado')) OR
+		t.logradouro_google IS DISTINCT FROM INITCAP(COALESCE(s."Logradouro Google", 'Não informado')) OR
 		t.documento_evento IS DISTINCT FROM COALESCE(s."Documento Evento", 'Não preenchido') OR
 		t.e_condominio IS DISTINCT FROM COALESCE(s."Condominio", 'Não') OR
 		t.e_banco_credito IS DISTINCT FROM COALESCE(s."Banco de Crédito", 'Não') OR
@@ -130,12 +130,12 @@ func MergeDimPontoServico(dbpool *pgxpool.Pool) {
 	) THEN
 	 UPDATE SET
 	 plaqueta = COALESCE(s."Número de identificação", t.plaqueta),
-	 endereco = COALESCE(s."Endereço", t.endereco),
+	 endereco = INITCAP(COALESCE(s."Endereço", t.endereco)),
 	 latitude = COALESCE(s."Latitude"::float, t.latitude),
 	 longitude = COALESCE(s."Longitude"::float, t.longitude),
-	 bairro = COALESCE(s."Bairro - Atributo do ponto", t.bairro),
-	 logradouro_eixo = COALESCE(s."Logradouro Eixo", t.logradouro_eixo),
-	 logradouro_google = COALESCE(s."Logradouro Google", t.logradouro_google),
+	 bairro = INITCAP(COALESCE(s."Bairro - Atributo do ponto", t.bairro)),
+	 logradouro_eixo = INITCAP(COALESCE(s."Logradouro Eixo", t.logradouro_eixo)),
+	 logradouro_google = INITCAP(COALESCE(s."Logradouro Google", t.logradouro_google)),
 	 documento_evento = COALESCE(s."Documento Evento", t.documento_evento),
 	 e_condominio = COALESCE(s."Condominio", t.e_condominio),
 	 e_banco_credito = COALESCE(s."Banco de Crédito", t.e_banco_credito),
@@ -153,8 +153,8 @@ func MergeDimPontoServico(dbpool *pgxpool.Pool) {
 	 classificacao_via_pedestres = COALESCE(s."Classe de Iluminação da Via Pedestre", t.classificacao_via_pedestres),
 	 idcomando = COALESCE(s."idComando", t.idcomando),
 	 tipo_altura_poste = CASE
-	 	WHEN COALESCE(s."Altura do Poste"::DECIMAL(4,1), 0.0) <= 12 THEN 'Baixo'
-		ELSE 'Alto'
+	 	WHEN COALESCE(s."Altura do Poste"::DECIMAL(4,1), 0.0) <= 12 THEN 'Poste baixo'
+		ELSE 'Poste alto'
 		END,
 	 data_modificacao = CURRENT_DATE
 	WHEN NOT MATCHED THEN
@@ -189,13 +189,13 @@ func MergeDimPontoServico(dbpool *pgxpool.Pool) {
 	VALUES (
 		s."ID Ponto de serviço"::integer,
 		COALESCE(s."Número de identificação", 'Não informado'),
-		COALESCE(s."Endereço", 'Não informado'),
+		INITCAP(COALESCE(s."Endereço", 'Não informado')),
 		s."Latitude"::float,
 		s."Longitude"::float,
 		'Aracaju',
-		COALESCE(s."Bairro - Atributo do ponto", 'Não informado'),
-		COALESCE(s."Logradouro Eixo", 'Não informado'),
-		COALESCE(s."Logradouro Google", 'Não informado'),
+		INITCAP(COALESCE(s."Bairro - Atributo do ponto", 'Não informado')),
+		INITCAP(COALESCE(s."Logradouro Eixo", 'Não informado')),
+		INITCAP(COALESCE(s."Logradouro Google", 'Não informado')),
 		COALESCE(s."Documento Evento", 'Não preenchido'),
 		COALESCE(s."Condominio", 'Não'),
 		COALESCE(s."Banco de Crédito", 'Não'),
@@ -204,8 +204,8 @@ func MergeDimPontoServico(dbpool *pgxpool.Pool) {
 		COALESCE(s."Exclusividade IP", 'Não'),
 		COALESCE(s."Altura do Poste"::DECIMAL(4,1), 0.0),
 		CASE 
-            WHEN COALESCE(s."Altura do Poste"::DECIMAL(4,1), 0.0) <= 12 THEN 'Baixo'
-            ELSE 'Alto'
+            WHEN COALESCE(s."Altura do Poste"::DECIMAL(4,1), 0.0) <= 12 THEN 'Poste baixo'
+            ELSE 'Poste alto'
         END,
 		COALESCE(s."Tipo do Poste", 'Não informado'),
 		COALESCE(s."Telegestão", 'Não'),
