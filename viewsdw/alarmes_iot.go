@@ -99,6 +99,20 @@ func LCUSemComunciacaoIot(dbpool *pgxpool.Pool) {
 			t.status_ticket IN ('À distribuir', 'Em progresso') OR (t.status_ticket = 'Completo' AND t.datahora_conclusao > u.datahora_comunicacao)
 		)
 	);
+
+	CREATE OR REPLACE VIEW tickets.fake_lcu_sem_comunicacao AS
+	SELECT l.id_lcu, l.nome_lcu, l.deveui, l.lcu_key, l.id_exati_lcu,
+		u.intervalo_sem_comunicacao, '_5_complete' novo_status,
+		'Controlador voltou a comunicar' informacoes,
+		3 nivel_prioridade, t.id_ticket
+	FROM dw.ultima_comunicacao_iot u
+	LEFT JOIN dw.dim_lcu l ON l.lcu_key = u.lcu_key
+	LEFT JOIN dw.dim_ponto_servico p ON p.ponto_servico_key = u.ponto_servico_key
+	JOIN dw.accfact_tickets_iot t ON
+	t.lcu_key = u.lcu_key
+	AND t.status_ticket = 'À distribuir'
+	AND t.tipo_ticket = 'Sem Comunicação'
+	WHERE (CURRENT_TIMESTAMP::timestamp - u.datahora_comunicacao) < INTERVAL '14 hour';
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {
@@ -161,6 +175,31 @@ func TempoMedioComunicacaoIot(dbpool *pgxpool.Pool) {
 	}
 }
 
+func TicketsAtendidos(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE OR REPLACE VIEW tickets.tickets_atendidos AS
+	SELECT DISTINCT ON (t.id_ticket) t.id_ticket, l.id_lcu, l.deveui, '_5_complete' novo_status,
+		'Concluindo o Ticket pelo atendimento na Exati ' || o.id_atendimento informacoes,
+		2 nivel_prioridade
+	FROM dw.accfact_tickets_iot t
+	JOIN dw.dim_lcu l ON l.lcu_key = t.lcu_key
+	AND l.e_instalado = 'Instalado'
+	AND l.indicador_linha_valida = 'Corrente'
+	AND t.status_ticket = 'À distribuir'
+	JOIN dw.ocorrencias_ip o ON o.ponto_servico_key = t.ponto_servico_key
+	AND t.ponto_servico_key <> -1
+	AND o.descricao_tipo_solicitacao = 'Corretiva IPAD e IPAN'
+	AND o.contagem_atendimento = 1
+	AND o.datahora_atendimento > t.datahora_criacao
+	AND o.descricao_status_atendimento <> 'Impossibilidade'
+	ORDER BY t.id_ticket, o.id_atendimento
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 // Um ticket é um tipo de falha/ocorrência/alarme do
 // sistema de telegestão. Falha no Driver indica que
 // a luminária LED possui defeito no driver, sendo necessário
@@ -194,6 +233,28 @@ func TicketFalhaDriver(dbpool *pgxpool.Pool) {
 		)
 	)
 	AND s.e_instalado = 'Instalado';
+
+	CREATE OR REPLACE VIEW tickets.fake_falhadriver AS
+	SELECT
+		t.id_ticket,
+		s.nome_lcu,
+		s.deveui,
+		s.id_ponto_servico,
+		s.tipo_altura_poste,
+		u.datahora_comunicacao,
+		s.potencia,
+		h.potencia_media AS heuristica_potencia_nominal,
+		'_5_complete' novo_status,
+		'Ticket concluído com leitura de potência da LCU de ' || s.potencia::text || ' W' informacoes,
+		3 nivel_prioridade
+	FROM dw.ultima_comunicacao_iot_noturna u
+	JOIN dw.view_comunicacoes_iot s ON u.lcu_key = s.lcu_key AND s.datahora_comunicacao = u.datahora_comunicacao
+	LEFT JOIN tickets.heuristica_potencia_nominal_lcu_v2 h ON h.lcu_key = u.lcu_key
+	JOIN dw.accfact_tickets_iot t ON t.lcu_key = s.lcu_key
+	AND t.status_ticket = 'À distribuir'
+	AND t.tipo_ticket = 'Falha no Driver'
+	WHERE s.potencia > 0.6 * h.potencia_media
+	AND s.potencia >= 34 -- Existem casos que a potência média heurística é próxima de zero.
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {
@@ -246,7 +307,8 @@ func TicketSensorDefeito(dbpool *pgxpool.Pool) {
 		GROUP BY f.lcu_key
 		HAVING avg(f.luminancia) = 0
 	)
-	SELECT t.id_ticket, l.id_lcu, l.deveui, '_6_canceled' novo_status, 'LCU está medindo luminância.' informacoes
+	SELECT t.id_ticket, l.id_lcu, l.deveui, '_6_canceled' novo_status, 'LCU está medindo luminância.' informacoes,
+		3 nivel_prioridade
 	FROM dw.accfact_tickets_iot t
 	JOIN dw.dim_lcu l ON l.lcu_key = t.lcu_key
 	AND l.e_instalado = 'Instalado'
