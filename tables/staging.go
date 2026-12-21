@@ -138,6 +138,30 @@ func StagingImpossibilidades(dbpool *pgxpool.Pool) {
 	}
 }
 
+func StagingMateriaisIp(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE TABLE IF NOT EXISTS staging.materiais_ip (
+		id_material smallint,
+		codigo_material text,
+		codigo_auxiliar_material text,
+		descricao_material text,
+		id_unidade_mediacao_material smallint,
+		sigla_unidade_medicao_material text,
+		descricao_unidade_medicao_material text,
+		id_familia_material smallint,
+		codigo_familia_material text,
+		descricao_familia_material text,
+		id_tipo_material smallint,
+		sigla_tipo_material text,
+		descricao_tipo_material text
+	);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 func StagingSolicitacoesIp(dbpool *pgxpool.Pool) {
 	query := `
 	CREATE TABLE IF NOT EXISTS staging.solicitacoes_ip (

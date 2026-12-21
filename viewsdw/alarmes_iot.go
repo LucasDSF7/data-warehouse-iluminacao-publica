@@ -54,24 +54,26 @@ func AlertaComandoDesligado(dbpool *pgxpool.Pool) {
 // poucos registros de falta de fase.
 func AlertaFaltaFaseComando(dbpool *pgxpool.Pool) {
 	UltimaComunicacaoIot(dbpool)
-	query := `CREATE OR REPLACE VIEW tickets.alerta_comando_falta_fase AS
+	query := `
+	CREATE OR REPLACE VIEW tickets.alerta_comando_falta_fase AS
 	WITH contagem_falta_fase AS (
-		SELECT p.idcomando, count(l.lcu_key) FILTER (WHERE s.tensao <= 80) count_falta
+		SELECT s.idcomando, count(l.lcu_key) FILTER (WHERE s.tensao < l.extremo_minimo) count_falta,
+		avg(s.tensao) FILTER (WHERE s.tensao < l.extremo_minimo)::decimal(6,2) media_tensao_falta
 		FROM dw.ultima_comunicacao_iot u
-		JOIN dw.fato_comunicacoes_iot s ON s.lcu_key = u.lcu_key
+		JOIN dw.view_comunicacoes_iot s ON s.lcu_key = u.lcu_key
 		AND s.datahora_comunicacao = u.datahora_comunicacao
-		LEFT JOIN dw.dim_lcu l ON l.lcu_key = u.lcu_key
-		LEFT JOIN dw.dim_ponto_servico p ON p.ponto_servico_key = u.ponto_servico_key
-		WHERE p.idcomando <> 'Não preenchido'
-		AND l.e_instalado = 'Instalado'
+		LEFT JOIN lookup.quartil_tensao_lcu l ON l.lcu_key = u.lcu_key
+		WHERE s.idcomando <> 'Não preenchido'
+		AND s.e_instalado = 'Instalado'
 		AND u.datahora_comunicacao::date >= CURRENT_DATE - INTERVAL '3 day'
-		GROUP BY p.idcomando
-		HAVING count(l.lcu_key) FILTER (WHERE s.tensao <= 80) >= 5
+		GROUP BY s.idcomando
+		HAVING count(l.lcu_key) FILTER (WHERE s.tensao < l.extremo_minimo) >= 4
 		ORDER BY count_falta DESC
 	)
 	SELECT 'Falta de fase no comando de ID ' || idcomando || ', com '
-	|| count_falta || 'LCUs com tensão inferior a 80 V.'
-	FROM contagem_falta_fase;`
+	|| count_falta || ' LCUs com tensão inferior a ' || media_tensao_falta || ' V.' alarme
+	FROM contagem_falta_fase;
+	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {
 		fmt.Println(err)

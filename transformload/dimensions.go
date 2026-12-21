@@ -97,6 +97,70 @@ func UpdateInsertDimLcu(dbpool *pgxpool.Pool, cidade string) {
 	}
 }
 
+func MergeDimMateriais(dbpool *pgxpool.Pool) {
+	query := `
+	MERGE INTO dw.dim_materiais_ip m
+	USING (
+		SELECT *
+		FROM staging.materiais_ip
+	) AS s
+	ON s.id_material = m.id_material
+	WHEN MATCHED AND (
+		COALESCE(s.codigo_material, 'Indefinido') IS DISTINCT FROM m.codigo_material OR
+		COALESCE(s.codigo_auxiliar_material, 'Indefinido') IS DISTINCT FROM m.codigo_auxiliar_material OR
+		COALESCE(s.descricao_material, 'Indefinido') IS DISTINCT FROM m.descricao_material OR
+		COALESCE(s.id_unidade_mediacao_material, -1) IS DISTINCT FROM m.id_unidade_mediacao_material OR
+		COALESCE(s.sigla_unidade_medicao_material, 'Indefinido') IS DISTINCT FROM m.sigla_unidade_medicao_material OR
+		COALESCE(s.descricao_unidade_medicao_material, 'Indefinido') IS DISTINCT FROM m.descricao_unidade_medicao_material OR
+		COALESCE(s.id_familia_material, -1) IS DISTINCT FROM m.id_familia_material OR
+		COALESCE(s.codigo_familia_material, 'Indefinido') IS DISTINCT FROM m.codigo_familia_material OR
+		COALESCE(s.descricao_familia_material, 'Indefinido') IS DISTINCT FROM m.descricao_familia_material OR
+		COALESCE(s.id_tipo_material, -1) IS DISTINCT FROM m.id_tipo_material OR
+		COALESCE(s.sigla_tipo_material, 'Indefinido') IS DISTINCT FROM m.sigla_tipo_material OR
+		COALESCE(s.descricao_tipo_material, 'Indefinido') IS DISTINCT FROM m.descricao_tipo_material
+	) THEN
+	UPDATE SET
+		codigo_material = COALESCE(s.codigo_material, 'Indefinido'),
+		codigo_auxiliar_material = COALESCE(s.codigo_auxiliar_material, 'Indefinido'),
+		descricao_material = COALESCE(s.descricao_material, 'Indefinido'),
+		id_unidade_mediacao_material = COALESCE(s.id_unidade_mediacao_material, -1),
+		sigla_unidade_medicao_material = COALESCE(s.sigla_unidade_medicao_material, 'Indefinido'),
+		descricao_unidade_medicao_material = COALESCE(s.descricao_unidade_medicao_material, 'Indefinido'),
+		id_familia_material = COALESCE(s.id_familia_material, -1),
+		codigo_familia_material = COALESCE(s.codigo_familia_material, 'Indefinido'),
+		descricao_familia_material = COALESCE(s.descricao_familia_material, 'Indefinido'),
+		id_tipo_material = COALESCE(s.id_tipo_material, -1),
+		sigla_tipo_material = COALESCE(s.sigla_tipo_material, 'Indefinido'),
+		descricao_tipo_material = COALESCE(s.descricao_tipo_material, 'Indefinido')
+	WHEN NOT MATCHED THEN
+	INSERT (
+		id_material, codigo_material, codigo_auxiliar_material,
+		descricao_material, id_unidade_mediacao_material,
+		sigla_unidade_medicao_material, descricao_unidade_medicao_material,
+		id_familia_material, codigo_familia_material, descricao_familia_material,
+		id_tipo_material, sigla_tipo_material, descricao_tipo_material
+	)
+	VALUES (
+		COALESCE(s.id_material, -1), COALESCE(s.codigo_material, 'Indefinido'),
+		COALESCE(s.codigo_auxiliar_material, 'Indefinido'),
+		COALESCE(s.descricao_material, 'Indefinido'),
+		COALESCE(s.id_unidade_mediacao_material, -1),
+		COALESCE(s.sigla_unidade_medicao_material, 'Indefinido'),
+		COALESCE(s.descricao_unidade_medicao_material, 'Indefinido'),
+		COALESCE(s.id_familia_material, -1),
+		COALESCE(s.codigo_familia_material, 'Indefinido'),
+		COALESCE(s.descricao_familia_material, 'Indefinido'),
+		COALESCE(s.id_tipo_material, -1),
+		COALESCE(s.sigla_tipo_material, 'Indefinido'),
+		COALESCE(s.descricao_tipo_material, 'Indefinido')
+	);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 // Extração de dados do sistema da Exati para table de staging genérica
 // com todas colunas tipo TEXT. Necessário casting para types apropriádos.
 func MergeDimPontoServico(dbpool *pgxpool.Pool) {

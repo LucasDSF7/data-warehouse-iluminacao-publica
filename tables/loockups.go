@@ -84,3 +84,24 @@ func DimTipoOrigemStatusOcorrenciaLookup(dbpool *pgxpool.Pool) {
 		fmt.Println(err)
 	}
 }
+
+func QuartilTensaoLcu(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE TABLE IF NOT EXISTS lookup.quartil_tensao_lcu (
+		lcu_key BIGINT PRIMARY KEY,
+		tensao_minima decimal(6,2),
+		q1 decimal(6,2),
+		mediana decimal(6,2),
+		q3 decimal(6,2),
+		tensao_maxima decimal(6,2),
+		extremo_minimo decimal(6,2),
+		extremo_maximo decimal(6,2),
+		data_modificacao_linha date
+	);
+	CREATE UNIQUE INDEX uq_quartil_tensao ON lookup.quartil_tensao_lcu (lcu_key);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
