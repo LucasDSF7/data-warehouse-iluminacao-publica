@@ -219,12 +219,13 @@ func TicketFalhaDriver(dbpool *pgxpool.Pool) {
 		s.potencia,
 		h.potencia_media AS heuristica_potencia_nominal,
 		'Falha no Driver' AS categoria,
-		s.latitude,
-		s.longitude
+		s.latitude_lcu,
+		s.longitude_lcu
 	FROM dw.ultima_comunicacao_iot_noturna u
 	JOIN dw.view_comunicacoes_iot s ON u.lcu_key = s.lcu_key AND s.datahora_comunicacao = u.datahora_comunicacao
 	LEFT JOIN tickets.heuristica_potencia_nominal_lcu_v2 h ON h.lcu_key = u.lcu_key
-	WHERE s.potencia < (h.potencia_media * 0.5) AND s.potencia > 0 AND s.tensao > 100
+	LEFT JOIN lookup.quartil_tensao_lcu q ON s.lcu_key = q.lcu_key
+	WHERE s.potencia < (h.potencia_media * 0.5) AND s.potencia > 0 AND s.tensao > q.extremo_minimo
 	AND NOT EXISTS (
 		SELECT 1
 		FROM dw.accfact_tickets_iot t
@@ -234,7 +235,12 @@ func TicketFalhaDriver(dbpool *pgxpool.Pool) {
 			)
 		)
 	)
-	AND s.e_instalado = 'Instalado';
+	AND NOT EXISTS (
+		SELECT 1
+		FROM dw.ocorrencias_ip o
+		WHERE o.datahora_atendimento >= u.datahora_comunicacao
+		AND o.descricao_tipo_solicitacao = 'Corretiva IPAD e IPAN'
+	);
 
 	CREATE OR REPLACE VIEW tickets.fake_falhadriver AS
 	SELECT
@@ -344,6 +350,47 @@ func UltimaComunicacaoIot(dbpool *pgxpool.Pool) {
 	EXTRACT(epoch FROM CURRENT_TIMESTAMP::timestamp - datahora_comunicacao)::int / 60 minutos_sem_comunicar,
 	FLOOR(EXTRACT(epoch FROM CURRENT_TIMESTAMP::timestamp - datahora_comunicacao) / 3600) horas_sem_comunicar
 	FROM ultima;
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
+func UltimaComunicacaoIotDiurna(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE OR REPLACE VIEW dw.ultima_comunicacao_iot_diurna AS
+	SELECT s.lcu_key, s.ponto_servico_key,
+		max(s.datahora_comunicacao) AS datahora_comunicacao
+	FROM dw.fato_comunicacoes_iot s
+	JOIN dw.dim_lcu l ON s.lcu_key = l.lcu_key
+	AND l.e_instalado = 'Instalado'
+	AND l.indicador_linha_valida = 'Corrente'
+	WHERE EXTRACT(hour FROM s.datahora_comunicacao) BETWEEN 6 AND 16
+	AND s.datahora_comunicacao::date >= (CURRENT_DATE - '1 day'::interval)
+	GROUP BY s.lcu_key, s.ponto_servico_key;
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
+func UltimaComunicacaoIotNoturna(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE OR REPLACE VIEW dw.ultima_comunicacao_iot_noturna AS
+	SELECT s.lcu_key, s.ponto_servico_key,
+		max(s.datahora_comunicacao) AS datahora_comunicacao
+	FROM dw.fato_comunicacoes_iot s
+	JOIN dw.dim_lcu l ON s.lcu_key = l.lcu_key
+	AND l.e_instalado = 'Instalado'
+	AND l.indicador_linha_valida = 'Corrente'
+	WHERE s.nivel_dimerizacao > 0 AND (
+		EXTRACT(hour FROM s.datahora_comunicacao) < 4 OR
+		EXTRACT(hour FROM s.datahora_comunicacao) >= 20::numeric
+	)
+	AND s.datahora_comunicacao::date = CURRENT_DATE
+	GROUP BY s.lcu_key, s.ponto_servico_key;
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {

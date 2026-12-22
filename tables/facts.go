@@ -133,6 +133,32 @@ func FatoTicketsTelegestao(dbpool *pgxpool.Pool) {
 	}
 }
 
+func FatoMaterialAplicado(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE TABLE IF NOT EXISTS dw.fato_material_aplicado (
+		data_key INT,
+		equipe_key BIGINT,
+		material_key BIGINT,
+		ponto_servico_key BIGINT,
+		datahora_inicio_aplicacao_material TIMESTAMP,
+		datahora_conclusao_aplicacao_material TIMESTAMP,
+		datahora_aplicacao_material TIMESTAMP,
+		id_ocorrencia_aplicacao INT, -- Degenerate dimension
+		id_atendimento_aplicacao INT, -- Degenerate dimension
+		quantidade_aplicado_material INT,
+		valor_unitario_material DECIMAL (10,2),
+		valor_total_material_linha DECIMAL (15,2)
+	);
+
+	CREATE INDEX IF NOT EXISTS idx_atendimento_material ON dw.fato_material_aplicado (id_atendimento_aplicacao);
+	CREATE UNIQUE INDEX IF NOT EXISTS uq_idx_atendimento_material ON dw.fato_material_aplicado (material_key, id_atendimento_aplicacao);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 func FatoPeriodicSnapshotLcuIot(dbpool *pgxpool.Pool) {
 	query := `CREATE TABLE IF NOT EXISTS dw.periodicfact_lcu(
 		data_key INT REFERENCES dw.dim_data(data_key), 

@@ -39,6 +39,26 @@ func StagingComunicacoesIot(dbpool *pgxpool.Pool) {
 	}
 }
 
+func StagingMaterialAplicado(dbpool *pgxpool.Pool) {
+	query := `
+	CREATE TABLE IF NOT EXISTS staging.material_aplicado (
+		descricao_equipe text,
+		id_material smallint,
+		id_ponto_servico int,
+		datahora_inicio_aplicacao_material TIMESTAMP,
+		datahora_conclusao_aplicacao_material TIMESTAMP,
+		id_ocorrencia_aplicacao INT, -- Degenerate dimension
+		id_atendimento_aplicacao INT, -- Degenerate dimension
+		quantidade_aplicado_material INT,
+		valor_total_material_linha DECIMAL (15,2)
+	);
+	`
+	_, err := dbpool.Exec(context.Background(), query)
+	if err != nil {
+		fmt.Println(err)
+	}
+}
+
 // Granularidade dos timestamps do sistema operacional é minutos.
 // staging.ocorrencias_prazo é utilizado para identificar
 // quais atendimentos da Exati podem ser validados para a
