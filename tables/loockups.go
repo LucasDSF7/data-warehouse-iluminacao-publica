@@ -77,7 +77,30 @@ func DimTipoOrigemStatusOcorrenciaLookup(dbpool *pgxpool.Pool) {
 		('Lâmp. oscilando', 'Corretiva IPAD e IPAN'),
 		('Lâmp. Acende e Apaga', 'Corretiva IPAD e IPAN'),
 		('LCU sem comunicação', 'Corretiva IPAD e IPAN'),
-		('Lâmp. apagada - Interferência Luminosa', 'Corretiva IPAD e IPAN');
+		('Lâmp. apagada - Interferência Luminosa', 'Corretiva IPAD e IPAN')
+		('Falha na LCU', 'Corretiva IPAD e IPAN');
+
+	ALTER TABLE lookup.dim_tipo_origem_status_ocorrencia ADD COLUMN descricao_tipo_ocorrencia_bright VARCHAR(150) DEFAULT 'Não se aplica';
+	
+	UPDATE lookup.dim_tipo_origem_status_ocorrencia
+	SET descricao_tipo_ocorrencia_bright = 'Sem Comunicação'
+	WHERE descricao_tipo_ocorrencia = 'LCU sem comunicação';
+
+	UPDATE lookup.dim_tipo_origem_status_ocorrencia
+	SET descricao_tipo_ocorrencia_bright = 'Falha na LCU'
+	WHERE descricao_tipo_ocorrencia = 'Falha na LCU';
+
+	UPDATE lookup.dim_tipo_origem_status_ocorrencia
+	SET descricao_tipo_ocorrencia_bright = 'Lâmp. Apagada - Interferência Luminosa'
+	WHERE descricao_tipo_ocorrencia = 'Lâmp. apagada - Interferência Luminosa';
+
+	UPDATE lookup.dim_tipo_origem_status_ocorrencia
+	SET descricao_tipo_ocorrencia_bright = 'Lâmp. Acesa Durante o Dia - Sensor com defeito'
+	WHERE descricao_tipo_ocorrencia = 'Lâmp. acesa - Sensor com Defeito';
+
+	UPDATE lookup.dim_tipo_origem_status_ocorrencia
+	SET descricao_tipo_ocorrencia_bright = 'Falha no Driver'
+	WHERE descricao_tipo_ocorrencia = 'Falha no Driver';
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {

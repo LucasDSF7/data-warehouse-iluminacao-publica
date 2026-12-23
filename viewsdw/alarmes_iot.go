@@ -124,31 +124,29 @@ func LCUSemComunciacaoIot(dbpool *pgxpool.Pool) {
 
 func OcorrenciasParaRemoverExati(dbpool *pgxpool.Pool) {
 	query := `
-	CREATE OR REPLACE VIEW tickets.ocorrencias_para_remocao AS (
-		SELECT f.id_ocorrencia, s.id_solicitacao, toso.descricao_status_ocorrencia, toso.descricao_origem_ocorrencia,
-			toso.descricao_tipo_ocorrencia,
-			CASE
-				WHEN toso.foi_reprogramada = 'Sem reprogramação' AND ro.possui_reabertura = 'Ocorrência sem reabertura'
-					THEN true
-				ELSE false
-			END possivel_excluir
-		FROM dw.accfact_ocorrencias_ip f
-		LEFT JOIN dw.dim_tipo_origem_status_ocorrencia toso
-		ON toso.tipo_origem_status_key = f.tipo_origem_status_key
-		LEFT JOIN dw.dim_reabertura_ocorrencia ro
-		ON ro.reabertura_ocorrencia_key = f.reabertura_ocorrencia_key
-		LEFT JOIN staging.solicitacoes_ip s ON
-		s.id_ocorrencia = f.id_ocorrencia
-		AND toso.descricao_origem_ocorrencia = s.descricao_origem_solicitacao
-		WHERE contagem_atendimento = 0
-		AND toso.descricao_origem_ocorrencia = 'Bright City'
-		AND toso.descricao_status_ocorrencia = 'Sem ordem de serviço'
-		AND NOT EXISTS (
-			SELECT 1
-			FROM dw.accfact_tickets_iot t
-			WHERE t.ponto_servico_key = f.ponto_servico_key
-			AND t.status_ticket = 'À distribuir'
-		)
+	CREATE OR REPLACE VIEW tickets.ocorrencias_para_remocao AS
+	SELECT f.id_ponto_servico IdPS, f.id_ocorrencia idOcorrencia, ARRAY[s.id_solicitacao] idSolicitacao,
+		CASE
+			WHEN f.foi_reprogramada = 'Sem reprogramação'
+				THEN 0
+			ELSE 1
+		END idReprogramacao,
+		CASE
+			WHEN f.possui_reabertura = 'Ocorrência sem reabertura'
+				THEN ''
+			ELSE f.descricao_motivo_reabertura
+		END motivoReabertura
+	FROM dw.ocorrencias_ip f
+	LEFT JOIN staging.solicitacoes_ip s ON s.id_ocorrencia = f.id_ocorrencia
+		AND f.descricao_origem_ocorrencia = s.descricao_origem_solicitacao
+	WHERE f.contagem_atendimento = 0
+	AND f.descricao_origem_ocorrencia = 'Bright City'
+	AND f.descricao_status_ocorrencia = 'Sem ordem de serviço'
+	AND NOT EXISTS (
+		SELECT 1
+		FROM dw.accfact_tickets_iot t
+		WHERE t.ponto_servico_key = f.ponto_servico_key
+		AND t.status_ticket = 'À distribuir'
 	);
 	`
 	_, err := dbpool.Exec(context.Background(), query)

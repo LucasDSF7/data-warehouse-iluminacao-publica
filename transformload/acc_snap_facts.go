@@ -292,6 +292,12 @@ func MergeAccFactOcorrencias(dbpool *pgxpool.Pool) {
 	FROM lookup.dim_tipo_origem_status_ocorrencia l
 	WHERE l.descricao_tipo_ocorrencia = d.descricao_tipo_ocorrencia
 	AND COALESCE(l.descricao_tipo_solicitacao, 'A definir') <> d.descricao_tipo_solicitacao;
+
+	UPDATE dw.dim_tipo_origem_status_ocorrencia d
+	SET descricao_tipo_ocorrencia_bright = COALESCE(l.descricao_tipo_ocorrencia_bright, 'Não se aplica')
+	FROM lookup.dim_tipo_origem_status_ocorrencia l
+	WHERE l.descricao_tipo_ocorrencia = d.descricao_tipo_ocorrencia
+	AND COALESCE(l.descricao_tipo_ocorrencia_bright, 'Não se aplica') <> d.descricao_tipo_ocorrencia_bright;
 	`
 	_, err := dbpool.Exec(context.Background(), query)
 	if err != nil {
